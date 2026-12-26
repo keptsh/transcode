@@ -1,0 +1,6 @@
+/data/
+/transcode
+*.exe
+*.test
+*.out
+.DS_Store
