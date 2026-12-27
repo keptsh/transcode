@@ -129,7 +129,7 @@ func (p *Preset) validate() error {
 // ffmpegArgs builds the ffmpeg command line for one output. Every value has
 // been validated, and arguments are passed to exec directly (no shell).
 func ffmpegArgs(p *Preset, in, out string) []string {
-	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-n", "-i", in}
+	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", in}
 	if v := p.Video; v != nil {
 		args = append(args, "-c:v", "libx264", "-pix_fmt", "yuv420p")
 		if !isAuto(v.BitRate) {

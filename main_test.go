@@ -411,3 +411,67 @@ func TestRealFFmpeg(t *testing.T) {
 		}
 	}
 }
+
+// Killing the service mid-job used to leave half a file under the final name,
+// which then blocked every retry with "output already exists".
+func TestUnfinishedOutputNeverHasTheFinalName(t *testing.T) {
+	ff := fakeFFmpeg(t, `echo partial > "$last"; sleep 5`)
+	e := newTestEnv(t, config{FFmpeg: ff, Workers: 1})
+	id, in, out := e.pipeline()
+	if err := os.WriteFile(filepath.Join(in, "a.mov"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	job := e.do("POST", "/2012-09-25/jobs", map[string]any{"PipelineId": id, "Input": map[string]any{"Key": "a.mov"},
+		"Outputs": []any{map[string]any{"Key": "a.mp4", "PresetId": "1351620000001-000010"}}}, 201)["Job"].(map[string]any)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		entries, _ := os.ReadDir(out)
+		if len(entries) > 0 {
+			if entries[0].Name() == "a.mp4" {
+				t.Fatal("unfinished output is visible under its final name")
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("ffmpeg never wrote")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.do("DELETE", "/2012-09-25/jobs/"+job["Id"].(string), nil, 202)
+	if entries, _ := os.ReadDir(out); len(entries) != 0 {
+		t.Fatalf("cancel left files behind: %v", entries)
+	}
+}
+
+func TestPausedPipelineTakesNoJobs(t *testing.T) {
+	e := newTestEnv(t, config{FFmpeg: "true", Workers: 1})
+	id, in, _ := e.pipeline()
+	if err := os.WriteFile(filepath.Join(in, "a.mov"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.do("PUT", "/2012-09-25/pipelines/"+id, map[string]any{"Name": "p", "InputBucket": "in", "OutputBucket": "out", "Status": "Paused"}, 200)
+	e.do("POST", "/2012-09-25/jobs", map[string]any{"PipelineId": id, "Input": map[string]any{"Key": "a.mov"},
+		"Outputs": []any{map[string]any{"Key": "a.mp4", "PresetId": "1351620000001-000010"}}}, 409)
+}
+
+func TestRestartClearsUnfinishedOutputs(t *testing.T) {
+	dir := t.TempDir()
+	st, err := openStore(filepath.Join(dir, "transcode.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.putPipeline(&Pipeline{Id: "p", Name: "p", InputBucket: "in", OutputBucket: "out"})
+	_ = st.putJob(&Job{Id: "1-run", PipelineId: "p", Status: StatusProgressing, Outputs: []*JobOutput{{Id: "1", Key: "a.mp4", Status: StatusProgressing}}})
+	part := partPath(filepath.Join(out, "a.mp4"), "1-run")
+	if err := os.WriteFile(part, []byte("half"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	newTestEnv(t, config{DataDir: dir, FFmpeg: "true", Workers: 1})
+	if _, err := os.Stat(part); !os.IsNotExist(err) {
+		t.Fatalf("unfinished output survived the restart: %v", err)
+	}
+}

@@ -357,6 +357,9 @@ func (s *server) buildJob(req createJobRequest) (*Job, int, error) {
 	if !ok {
 		return nil, http.StatusBadRequest, errors.New("PipelineId does not name a pipeline")
 	}
+	if pl.Status == "Paused" {
+		return nil, http.StatusConflict, errors.New("pipeline is paused")
+	}
 	if !filepath.IsLocal(req.Input.Key) {
 		return nil, http.StatusBadRequest, errors.New("Input.Key must be a relative path inside the pipeline's InputBucket")
 	}

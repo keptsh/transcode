@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.22-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod ./
 COPY *.go ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/transcode .
 
-FROM alpine:3.20
+FROM alpine:3.22
 RUN apk add --no-cache ffmpeg \
  && adduser -D -H -u 10001 kept \
  && mkdir -p /data && chown kept:kept /data
